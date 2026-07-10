@@ -216,6 +216,10 @@
       pointer-events: none;
     }
 
+    .overlay[hidden] {
+      display: none !important;
+    }
+
     .metrics {
       display: grid;
       gap: 12px;
@@ -415,6 +419,14 @@
       const ts = new Date().toLocaleTimeString();
       els.log.textContent += `[${ts}] ${message}\n`;
       els.log.scrollTop = els.log.scrollHeight;
+    }
+
+    function hideOverlay() {
+      els.overlay.hidden = true;
+    }
+
+    function showOverlay() {
+      els.overlay.hidden = false;
     }
 
     function stopStatsPolling() {
@@ -699,7 +711,7 @@
         const track = event.track;
         const stream = event.streams[0] || new MediaStream([event.track]);
         els.video.srcObject = stream;
-        els.overlay.hidden = true;
+        hideOverlay();
         log(`收到远端视频轨道 kind=${track.kind} id=${track.id} readyState=${track.readyState}`);
         track.onunmute = () => log("远端视频轨道 unmute");
         track.onmute = () => log("远端视频轨道 mute");
@@ -787,7 +799,7 @@
       stopStatsPolling();
 
       els.video.srcObject = null;
-      els.overlay.hidden = false;
+      showOverlay();
       els.peerState.textContent = "idle";
       els.iceState.textContent = "idle";
       setStatus("流已停止");
@@ -835,6 +847,9 @@
     ["loadedmetadata", "loadeddata", "canplay", "playing", "waiting", "stalled", "pause", "error"].forEach((eventName) => {
       els.video.addEventListener(eventName, () => {
         const error = els.video.error ? ` mediaError=${els.video.error.message || els.video.error.code}` : "";
+        if (["loadedmetadata", "loadeddata", "canplay", "playing"].includes(eventName)) {
+          hideOverlay();
+        }
         log(`video event: ${eventName} readyState=${els.video.readyState} currentTime=${els.video.currentTime.toFixed(3)}${error}`);
       });
     });
