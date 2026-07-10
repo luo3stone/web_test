@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>USB Camera WebRTC Console</title>
+  <style>
+    :root {
+      --bg: #eef2f5;
+      --panel: rgba(255, 255, 255, 0.82);
+      --panel-strong: rgba(255, 255, 255, 0.94);
+      --text: #14202b;
+      --muted: #60717f;
+      --accent: #0f8b8d;
+      --accent-2: #ff7a59;
+      --line: rgba(20, 32, 43, 0.1);
+      --shadow: 0 20px 60px rgba(16, 33, 44, 0.12);
+      --radius: 22px;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --sans: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(15, 139, 141, 0.18), transparent 34%),
+        radial-gradient(circle at bottom right, rgba(255, 122, 89, 0.16), transparent 28%),
+        linear-gradient(160deg, #f9fbfc 0%, #edf3f5 100%);
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0 40px;
+    }
+
+    .hero {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 22px;
+      padding: 28px;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      border-radius: calc(var(--radius) + 6px);
+      background: linear-gradient(145deg, rgba(10, 54, 71, 0.96), rgba(14, 93, 95, 0.88));
+      color: #f5fbfb;
+      box-shadow: var(--shadow);
+    }
+
+    .hero p {
+      margin: 0;
+      max-width: 760px;
+      color: rgba(245, 251, 251, 0.76);
+      line-height: 1.6;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(2rem, 4vw, 3.6rem);
+      letter-spacing: -0.04em;
+    }
+
+    .hero .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .hero .badges span {
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      font-size: 0.92rem;
+    }
+
+    .layout {
+      display: grid;
+      gap: 20px;
+      grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    }
+
+    .card {
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.05rem;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .stack {
+      display: grid;
+      gap: 14px;
+    }
+
+    .field {
+      display: grid;
+      gap: 8px;
+    }
+
+    .field label {
+      font-size: 0.93rem;
+      color: var(--muted);
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      border: 1px solid rgba(20, 32, 43, 0.14);
+      border-radius: 14px;
+      padding: 12px 14px;
+      background: var(--panel-strong);
+      color: var(--text);
+      font: inherit;
+    }
+
+    .inline-grid {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .actions {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 13px 16px;
+      font: inherit;
+      cursor: pointer;
+      transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .primary {
+      background: linear-gradient(135deg, var(--accent), #0b5964);
+      color: white;
+      box-shadow: 0 14px 28px rgba(15, 139, 141, 0.24);
+    }
+
+    .secondary {
+      background: linear-gradient(135deg, #fff3ef, #ffe0d6);
+      color: #8a3219;
+      box-shadow: 0 14px 28px rgba(255, 122, 89, 0.16);
+    }
+
+    .status {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(15, 139, 141, 0.1);
+      color: #0a5e63;
+      line-height: 1.55;
+    }
+
+    .viewer {
+      display: grid;
+      gap: 18px;
+    }
+
+    .stage {
+      position: relative;
+      overflow: hidden;
+      border-radius: 28px;
+      background:
+        radial-gradient(circle at top right, rgba(15, 139, 141, 0.2), transparent 28%),
+        linear-gradient(180deg, #061921 0%, #0e2430 100%);
+      min-height: 420px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      object-fit: contain;
+      display: block;
+      background: transparent;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      color: rgba(242, 249, 249, 0.7);
+      pointer-events: none;
+    }
+
+    .metrics {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .metric {
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid var(--line);
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 6px;
+      font-size: 1.04rem;
+    }
+
+    pre {
+      margin: 0;
+      min-height: 180px;
+      max-height: 280px;
+      overflow: auto;
+      padding: 16px;
+      border-radius: 18px;
+      background: #10232d;
+      color: #deedf0;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding: 22px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .shell {
+        width: min(100% - 20px, 100%);
+        padding-top: 18px;
+      }
+
+      .inline-grid,
+      .actions,
+      .metrics {
+        grid-template-columns: 1fr;
+      }
+
+      .stage,
+      video {
+        min-height: 280px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <h1>USB Camera to WebRTC</h1>
+      <p>后端负责 GStreamer 采集和编码、WebSocket 信令、Pion WebRTC 分发。页面只做播放控制和状态观察，便于先跑通单路 USB 摄像头到浏览器的链路。</p>
+      <div class="badges">
+        <span>Go + Pion</span>
+        <span>GStreamer RTP Bridge</span>
+        <span>WebSocket Signaling</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="card stack" aria-labelledby="controls-title">
+        <h2 id="controls-title">Stream Controls</h2>
+
+        <div class="status" id="status">等待连接。先刷新设备列表，再开始播放。</div>
+
+        <div class="field">
+          <label for="device">USB 设备</label>
+          <select id="device"></select>
+        </div>
+
+        <div class="field">
+          <label for="custom-device">手工设备路径</label>
+          <input id="custom-device" type="text" placeholder="/dev/v4l/by-id/your-camera">
+        </div>
+
+        <div class="field">
+          <label for="mode">输入格式</label>
+          <select id="mode">
+            <option value="auto">Auto Detect</option>
+            <option value="raw">raw / YUYV -> H.264</option>
+            <option value="mjpeg">MJPEG -> H.264</option>
+            <option value="h264">H.264 passthrough</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="capabilities">设备能力</label>
+          <pre id="capabilities">等待设备探测结果。</pre>
+        </div>
+
+        <div class="inline-grid">
+          <div class="field">
+            <label for="width">宽度</label>
+            <input id="width" type="number" value="1280" min="160" step="1">
+          </div>
+          <div class="field">
+            <label for="height">高度</label>
+            <input id="height" type="number" value="720" min="120" step="1">
+          </div>
+          <div class="field">
+            <label for="fps">FPS</label>
+            <input id="fps" type="number" value="30" min="1" step="1">
+          </div>
+          <div class="field">
+            <label for="bitrate">码率 kbps</label>
+            <input id="bitrate" type="number" value="2500" min="200" step="100">
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="primary" id="refresh">刷新设备</button>
+          <button class="primary" id="play">开始播放</button>
+          <button class="secondary" id="stop">停止流</button>
+          <button class="secondary" id="clear-log">清空日志</button>
+        </div>
+
+        <div class="field">
+          <label for="log">事件日志</label>
+          <pre id="log" aria-live="polite"></pre>
+        </div>
+      </section>
+
+      <section class="viewer">
+        <div class="stage">
+          <video id="video" autoplay playsinline controls muted></video>
+          <div class="overlay" id="overlay">等待远端视频轨道。</div>
+        </div>
+
+        <div class="metrics">
+          <article class="metric">
+            <span>Peer State</span>
+            <strong id="peer-state">idle</strong>
+          </article>
+          <article class="metric">
+            <span>ICE State</span>
+            <strong id="ice-state">idle</strong>
+          </article>
+          <article class="metric">
+            <span>Selected Device</span>
+            <strong id="selected-device">none</strong>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const els = {
+      status: document.getElementById("status"),
+      device: document.getElementById("device"),
+      customDevice: document.getElementById("custom-device"),
+      mode: document.getElementById("mode"),
+      width: document.getElementById("width"),
+      height: document.getElementById("height"),
+      fps: document.getElementById("fps"),
+      bitrate: document.getElementById("bitrate"),
+      refresh: document.getElementById("refresh"),
+      play: document.getElementById("play"),
+      stop: document.getElementById("stop"),
+      clearLog: document.getElementById("clear-log"),
+      video: document.getElementById("video"),
+      overlay: document.getElementById("overlay"),
+      peerState: document.getElementById("peer-state"),
+      iceState: document.getElementById("ice-state"),
+      selectedDevice: document.getElementById("selected-device"),
+      capabilities: document.getElementById("capabilities"),
+      log: document.getElementById("log")
+    };
+
+    let ws;
+    let pc;
+    let deviceInventory = [];
+    let pendingRemoteCandidates = [];
+    let pendingPlay = null;
+    let statsTimer = null;
+
+    function setStatus(text) {
+      els.status.textContent = text;
+    }
+
+    function log(message) {
+      const ts = new Date().toLocaleTimeString();
+      els.log.textContent += `[${ts}] ${message}\n`;
+      els.log.scrollTop = els.log.scrollHeight;
+    }
+
+    function stopStatsPolling() {
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+    }
+
+    function startStatsPolling() {
+      stopStatsPolling();
+      statsTimer = setInterval(async () => {
+        if (!pc) {
+          return;
+        }
+
+        try {
+          const stats = await pc.getStats();
+          for (const report of stats.values()) {
+            if (report.type !== "inbound-rtp" || report.kind !== "video") {
+              continue;
+            }
+
+            const parts = [
+              `bytes=${report.bytesReceived ?? 0}`,
+              `packets=${report.packetsReceived ?? 0}`,
+              `framesDecoded=${report.framesDecoded ?? 0}`,
+              `framesDropped=${report.framesDropped ?? 0}`,
+              `keyFramesDecoded=${report.keyFramesDecoded ?? 0}`
+            ];
+            log(`video stats: ${parts.join(" ")}`);
+            break;
+          }
+        } catch (error) {
+          log(`获取 WebRTC stats 失败: ${error.message}`);
+        }
+      }, 2000);
+    }
+
+    function currentDevice() {
+      return els.customDevice.value.trim() || els.device.value;
+    }
+
+    function beginPlayRequest() {
+      return new Promise((resolve, reject) => {
+        pendingPlay = { resolve, reject };
+      });
+    }
+
+    function resolvePlayRequest(message) {
+      if (!pendingPlay) {
+        return;
+      }
+      pendingPlay.resolve(message);
+      pendingPlay = null;
+    }
+
+    function rejectPlayRequest(message) {
+      if (!pendingPlay) {
+        return;
+      }
+      pendingPlay.reject(new Error(message));
+      pendingPlay = null;
+    }
+
+    function resetRemoteCandidates() {
+      pendingRemoteCandidates = [];
+    }
+
+    async function flushRemoteCandidates() {
+      if (!pc || !pc.remoteDescription) {
+        return;
+      }
+
+      while (pendingRemoteCandidates.length > 0) {
+        const candidate = pendingRemoteCandidates.shift();
+        await pc.addIceCandidate(candidate);
+        log("已应用缓存的远端 ICE candidate");
+      }
+    }
+
+    function selectedDeviceInfo() {
+      if (els.customDevice.value.trim()) {
+        return null;
+      }
+      return deviceInventory.find((item) => item.path === els.device.value) || null;
+    }
+
+    function summarizeCapabilities(info) {
+      if (!info) {
+        return "手工路径模式。点击开始播放后由后端探测。";
+      }
+      if (info.probeError) {
+        return `探测失败: ${info.probeError}`;
+      }
+      const caps = info.capabilities;
+      if (!caps || !caps.formats?.length) {
+        return "未返回格式能力。";
+      }
+
+      const lines = [];
+      lines.push(`preferred: ${caps.preferredMode}`);
+      lines.push(`recommended: ${caps.recommended.mode} ${caps.recommended.width}x${caps.recommended.height} @ ${caps.recommended.fps}fps`);
+      lines.push("");
+      for (const format of caps.formats) {
+        const sizes = (format.sizes || []).slice(0, 4).map((size) => {
+          const label = size.stepwise
+            ? `${size.width}x${size.height}..${size.maxWidth}x${size.maxHeight}`
+            : `${size.width}x${size.height}`;
+          const fps = (size.fps || []).slice(0, 4).join("/");
+          return fps ? `${label} @ ${fps}` : label;
+        });
+        lines.push(`${format.pixelFormat} -> ${format.mode} (${format.description})`);
+        if (sizes.length) {
+          lines.push(`  ${sizes.join(", ")}`);
+        }
+      }
+      return lines.join("\n");
+    }
+
+    function applyRecommendation(info) {
+      if (!info?.capabilities?.recommended) {
+        return;
+      }
+
+      const recommended = info.capabilities.recommended;
+      if (els.mode.value === "auto" || !els.mode.value) {
+        els.mode.value = "auto";
+      }
+      els.width.value = recommended.width;
+      els.height.value = recommended.height;
+      els.fps.value = recommended.fps;
+    }
+
+    function syncSelection() {
+      const info = selectedDeviceInfo();
+      els.selectedDevice.textContent = currentDevice() || "none";
+      els.capabilities.textContent = summarizeCapabilities(info);
+
+      if (info) {
+        applyRecommendation(info);
+      }
+    }
+
+    async function fetchDevices() {
+      const response = await fetch("/api/devices");
+      const payload = await response.json();
+      deviceInventory = payload.devices || [];
+      els.device.innerHTML = "";
+
+      const devices = deviceInventory;
+      if (!devices.length) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "未发现设备，请手工填写路径";
+        els.device.append(option);
+        els.capabilities.textContent = "未通过 /api/devices 发现可用摄像头。";
+        log("未通过 /api/devices 发现可用摄像头");
+        return;
+      }
+
+      for (const item of devices) {
+        const option = document.createElement("option");
+        option.value = item.path;
+        option.textContent = `${item.id} -> ${item.path}`;
+        els.device.append(option);
+      }
+
+      syncSelection();
+      log(`设备已刷新，共 ${devices.length} 个`);
+    }
+
+    function payload() {
+      return {
+        type: "play",
+        device: currentDevice(),
+        mode: els.mode.value,
+        width: Number(els.width.value),
+        height: Number(els.height.value),
+        fps: Number(els.fps.value),
+        bitrateKbps: Number(els.bitrate.value)
+      };
+    }
+
+    async function ensureSocket() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        return;
+      }
+
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+      ws.addEventListener("open", () => {
+        log("WebSocket 已连接");
+      });
+
+      ws.addEventListener("message", async (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === "answer" && pc) {
+          try {
+            await pc.setRemoteDescription({ type: "answer", sdp: msg.sdp });
+            log("收到 answer，远端描述已设置");
+            await flushRemoteCandidates();
+          } catch (error) {
+            setStatus("设置远端描述失败");
+            log(`设置远端描述失败: ${error.message}`);
+          }
+          return;
+        }
+
+        if (msg.type === "ice-candidate" && pc && msg.candidate) {
+          try {
+            if (!pc.remoteDescription) {
+              pendingRemoteCandidates.push(msg.candidate);
+              log("远端描述未就绪，ICE candidate 已缓存");
+              return;
+            }
+
+            await pc.addIceCandidate(msg.candidate);
+            log("收到远端 ICE candidate");
+          } catch (error) {
+            log(`应用远端 ICE candidate 失败: ${error.message}`);
+          }
+          return;
+        }
+
+        if (msg.type === "state") {
+          setStatus(msg.message);
+          log(`状态: ${msg.message}`);
+          if (msg.message.includes("采集已启动")) {
+            resolvePlayRequest(msg.message);
+          }
+          return;
+        }
+
+        if (msg.type === "error") {
+          setStatus(`错误: ${msg.message}`);
+          log(`错误: ${msg.message}`);
+          rejectPlayRequest(msg.message);
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        log("WebSocket 已关闭");
+      });
+
+      ws.addEventListener("error", () => {
+        log("WebSocket 发生错误");
+      });
+
+      await new Promise((resolve, reject) => {
+        const onOpen = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          reject(new Error("websocket connect failed"));
+        };
+        const cleanup = () => {
+          ws.removeEventListener("open", onOpen);
+          ws.removeEventListener("error", onError);
+        };
+        ws.addEventListener("open", onOpen);
+        ws.addEventListener("error", onError);
+      });
+    }
+
+    function ensurePeer() {
+      if (pc) {
+        return pc;
+      }
+
+      pc = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+      });
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+
+      pc.addEventListener("track", (event) => {
+        const track = event.track;
+        const stream = event.streams[0] || new MediaStream([event.track]);
+        els.video.srcObject = stream;
+        els.overlay.hidden = true;
+        log(`收到远端视频轨道 kind=${track.kind} id=${track.id} readyState=${track.readyState}`);
+        track.onunmute = () => log("远端视频轨道 unmute");
+        track.onmute = () => log("远端视频轨道 mute");
+        track.onended = () => log("远端视频轨道 ended");
+        void els.video.play().then(() => {
+          log("video.play() 成功");
+        }).catch((error) => {
+          log(`video.play() 失败: ${error.message}`);
+        });
+        startStatsPolling();
+      });
+
+      pc.addEventListener("connectionstatechange", () => {
+        els.peerState.textContent = pc.connectionState;
+      });
+
+      pc.addEventListener("iceconnectionstatechange", () => {
+        els.iceState.textContent = pc.iceConnectionState;
+      });
+
+      pc.addEventListener("icecandidate", (event) => {
+        if (!event.candidate || !ws || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        ws.send(JSON.stringify({
+          type: "ice-candidate",
+          candidate: event.candidate
+        }));
+      });
+
+      return pc;
+    }
+
+    async function startPlayback() {
+      const device = currentDevice();
+      if (!device) {
+        setStatus("请选择设备或输入手工路径");
+        return;
+      }
+
+      syncSelection();
+      setStatus("启动采集与协商...");
+
+      await ensureSocket();
+
+      if (ws.readyState !== WebSocket.OPEN) {
+        throw new Error("WebSocket 未连接");
+      }
+
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+      resetRemoteCandidates();
+
+      const playReady = beginPlayRequest();
+      ws.send(JSON.stringify(payload()));
+      await playReady;
+
+      const peer = ensurePeer();
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+
+      ws.send(JSON.stringify({
+        type: "offer",
+        sdp: offer.sdp
+      }));
+
+      log("offer 已发送");
+      if (els.mode.value === "auto") {
+        log("当前为 auto 模式，后端将按摄像头能力自动选择管线");
+      }
+    }
+
+    async function stopPlayback() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "stop" }));
+      }
+
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+      resetRemoteCandidates();
+      stopStatsPolling();
+
+      els.video.srcObject = null;
+      els.overlay.hidden = false;
+      els.peerState.textContent = "idle";
+      els.iceState.textContent = "idle";
+      setStatus("流已停止");
+      log("播放已停止");
+    }
+
+    els.refresh.addEventListener("click", async () => {
+      try {
+        await fetchDevices();
+      } catch (error) {
+        setStatus("刷新设备失败");
+        log(`刷新设备失败: ${error.message}`);
+      }
+    });
+
+    els.device.addEventListener("change", () => {
+      syncSelection();
+    });
+
+    els.customDevice.addEventListener("input", () => {
+      syncSelection();
+    });
+
+    els.play.addEventListener("click", async () => {
+      try {
+        await startPlayback();
+      } catch (error) {
+        setStatus("开始播放失败");
+        log(`开始播放失败: ${error.message}`);
+      }
+    });
+
+    els.stop.addEventListener("click", async () => {
+      try {
+        await stopPlayback();
+      } catch (error) {
+        log(`停止失败: ${error.message}`);
+      }
+    });
+
+    els.clearLog.addEventListener("click", () => {
+      els.log.textContent = "";
+    });
+
+    ["loadedmetadata", "loadeddata", "canplay", "playing", "waiting", "stalled", "pause", "error"].forEach((eventName) => {
+      els.video.addEventListener(eventName, () => {
+        const error = els.video.error ? ` mediaError=${els.video.error.message || els.video.error.code}` : "";
+        log(`video event: ${eventName} readyState=${els.video.readyState} currentTime=${els.video.currentTime.toFixed(3)}${error}`);
+      });
+    });
+
+    fetchDevices().catch((error) => {
+      log(`初始化设备失败: ${error.message}`);
+    });
+  </script>
+</body>
+</html>
