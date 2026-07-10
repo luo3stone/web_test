@@ -248,7 +248,9 @@ func modeForPixelFormat(pixelFormat string) string {
 }
 
 func preferredMode(formats []FormatCapability) string {
-	for _, mode := range []string{"h264", "mjpeg", "raw"} {
+	// Prefer transcoding paths first so the emitted H264 stays aligned with the
+	// fixed WebRTC fmtp profile-level-id advertised by the server.
+	for _, mode := range []string{"mjpeg", "raw", "h264"} {
 		for _, format := range formats {
 			if format.Mode == mode {
 				return mode

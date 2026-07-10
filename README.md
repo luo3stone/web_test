@@ -43,6 +43,14 @@ go run ./cmd/server
 
 - `HTTP_ADDR=:8080`
 - `STUN_SERVERS=stun:stun.l.google.com:19302`
+- `WS_ORIGIN_PATTERNS=http://192.168.110.194:80,http://your-frontend-host`
+- `WS_ALLOW_ALL_ORIGINS=true`
+
+说明：
+
+- 默认情况下，如果没有配置 `WS_ORIGIN_PATTERNS`，服务会放开跨域 WebSocket，方便从其他前端页面直接连接 `ws://<server>:8080/ws`。
+- 如果播放器页面不是从该服务自己的 `http://<server>:8080/` 打开，而是从其他 Web 页面跨域连接 `ws://<server>:8080/ws`，需要配置 `WS_ORIGIN_PATTERNS` 或在联调环境下直接设置 `WS_ALLOW_ALL_ORIGINS=true`。
+- `WS_ALLOW_ALL_ORIGINS=true` 会关闭 WebSocket Origin 校验，只建议在局域网联调阶段使用。
 
 ## 页面操作
 
@@ -72,11 +80,16 @@ WebSocket 消息示例：
 
 ```json
 { "type": "play", "device": "/dev/v4l/by-id/xxx", "mode": "auto", "width": 1280, "height": 720, "fps": 30, "bitrateKbps": 2500 }
-{ "type": "offer", "sdp": "..." }
-{ "type": "answer", "sdp": "..." }
+{ "type": "offer", "sdp": "base64(...)" }
+{ "type": "answer", "sdp": "base64(...)" }
 { "type": "ice-candidate", "candidate": { "...": "..." } }
 { "type": "stop" }
 ```
+
+说明：
+
+- `offer.sdp` 和 `answer.sdp` 现在默认使用 Base64 传输，避免明文 SDP 中的换行在 JSON / WebSocket 链路里触发兼容问题。
+- 服务端对收到的 `offer.sdp` 做“明文 SDP / Base64 SDP”双兼容解析。
 
 ## 当前范围
 

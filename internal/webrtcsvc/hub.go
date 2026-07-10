@@ -2,14 +2,17 @@ package webrtcsvc
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -24,6 +27,8 @@ var ErrNormalClosure = errors.New("normal websocket closure")
 type Config struct {
 	RTPListenAddress string
 	ICEServers       []string
+	WSOriginPatterns []string
+	WSAllowAllOrigins bool
 	Logger           *log.Logger
 	OnPlay           func(capture.StartRequest) error
 	OnStop           func() error
@@ -57,10 +62,11 @@ type Hub struct {
 }
 
 type peerSession struct {
-	id      string
-	pc      *webrtc.PeerConnection
-	track   *webrtc.TrackLocalStaticRTP
-	writeMu sync.Mutex
+	id                string
+	pc                *webrtc.PeerConnection
+	track             *webrtc.TrackLocalStaticRTP
+	pendingCandidates []webrtc.ICECandidateInit
+	writeMu           sync.Mutex
 }
 
 func NewHub(cfg Config) (*Hub, error) {
@@ -105,8 +111,18 @@ func NewHub(cfg Config) (*Hub, error) {
 func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) error {
 	<-h.started
 
-	conn, err := websocket.Accept(w, r, nil)
+	acceptOptions := &websocket.AcceptOptions{
+		OriginPatterns: h.cfg.WSOriginPatterns,
+	}
+	if h.cfg.WSAllowAllOrigins {
+		acceptOptions.InsecureSkipVerify = true
+	}
+
+	conn, err := websocket.Accept(w, r, acceptOptions)
 	if err != nil {
+		if h.logger != nil {
+			h.logger.Printf("websocket accept failed: remote=%s host=%s origin=%s err=%v", r.RemoteAddr, r.Host, r.Header.Get("Origin"), err)
+		}
 		return err
 	}
 	defer conn.CloseNow()
@@ -149,9 +165,18 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) error {
 				continue
 			}
 
+			offerSDP, err := decodeMaybeBase64SDP(msg.SDP)
+			if err != nil {
+				_ = h.writeJSON(ctx, conn, session, SignalMessage{Type: "error", Message: "invalid offer sdp: " + err.Error()})
+				continue
+			}
+			if h.logger != nil {
+				h.logger.Printf("peer=%s decoded offer sdp len=%d preview=%q", session.id, len(offerSDP), previewText(offerSDP, 120))
+			}
+
 			if err := session.pc.SetRemoteDescription(webrtc.SessionDescription{
 				Type: webrtc.SDPTypeOffer,
-				SDP:  msg.SDP,
+				SDP:  offerSDP,
 			}); err != nil {
 				_ = h.writeJSON(ctx, conn, session, SignalMessage{Type: "error", Message: err.Error()})
 				continue
@@ -175,12 +200,23 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) error {
 				continue
 			}
 
+			for _, candidate := range session.pendingCandidates {
+				if err := session.pc.AddICECandidate(candidate); err != nil {
+					_ = h.writeJSON(ctx, conn, session, SignalMessage{Type: "error", Message: err.Error()})
+				}
+			}
+			session.pendingCandidates = nil
+
 			_ = h.writeJSON(ctx, conn, session, SignalMessage{
 				Type: "answer",
-				SDP:  session.pc.LocalDescription().SDP,
+				SDP:  encodeSDPBase64(session.pc.LocalDescription().SDP),
 			})
 		case "ice-candidate":
 			if session.pc == nil || msg.Candidate == nil {
+				continue
+			}
+			if session.pc.RemoteDescription() == nil {
+				session.pendingCandidates = append(session.pendingCandidates, *msg.Candidate)
 				continue
 			}
 			if err := session.pc.AddICECandidate(*msg.Candidate); err != nil {
@@ -277,6 +313,7 @@ func (h *Hub) removePeer(session *peerSession) {
 	pc := session.pc
 	session.pc = nil
 	session.track = nil
+	session.pendingCandidates = nil
 
 	if pc != nil {
 		_ = pc.Close()
@@ -376,4 +413,65 @@ func clonePacket(packet *rtp.Packet) *rtp.Packet {
 
 func ptr[T any](value T) *T {
 	return &value
+}
+
+func decodeMaybeBase64SDP(value string) (string, error) {
+	raw := strings.TrimSpace(value)
+	if raw == "" {
+		return "", errors.New("empty sdp")
+	}
+	if strings.HasPrefix(raw, "v=") {
+		return normalizeSDP(raw), nil
+	}
+
+	decoded, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return "", err
+	}
+
+	sdp := strings.TrimSpace(string(decoded))
+	if sdp == "" {
+		return "", errors.New("decoded sdp is empty")
+	}
+	return normalizeSDP(sdp), nil
+}
+
+func encodeSDPBase64(value string) string {
+	return base64.StdEncoding.EncodeToString([]byte(value))
+}
+
+func normalizeSDP(value string) string {
+	sdp := strings.TrimSpace(value)
+	sdp = strings.TrimPrefix(sdp, "\uFEFF")
+	sdp = strings.ReplaceAll(sdp, "\x00", "")
+	sdp = strings.ReplaceAll(sdp, "\r\n", "\n")
+	sdp = strings.ReplaceAll(sdp, "\r", "\n")
+
+	lines := strings.Split(sdp, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimRight(line, " \t")
+		if line == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\r\n") + "\r\n"
+}
+
+func previewText(value string, limit int) string {
+	if limit <= 0 || value == "" {
+		return ""
+	}
+
+	if utf8.RuneCountInString(value) <= limit {
+		return value
+	}
+
+	runes := []rune(value)
+	return string(runes[:limit]) + "..."
 }

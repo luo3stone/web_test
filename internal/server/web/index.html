@@ -611,6 +611,29 @@
       };
     }
 
+    function toBase64(text) {
+      return window.btoa(text);
+    }
+
+    function decodeMaybeBase64Sdp(text) {
+      const raw = String(text || "");
+      if (!raw) {
+        return raw;
+      }
+      if (raw.startsWith("v=")) {
+        return raw;
+      }
+      try {
+        const decoded = window.atob(raw);
+        if (decoded.includes("v=") || decoded.includes("m=")) {
+          return decoded;
+        }
+      } catch (error) {
+        return raw;
+      }
+      return raw;
+    }
+
     async function ensureSocket() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         return;
@@ -628,7 +651,7 @@
 
         if (msg.type === "answer" && pc) {
           try {
-            await pc.setRemoteDescription({ type: "answer", sdp: msg.sdp });
+            await pc.setRemoteDescription({ type: "answer", sdp: decodeMaybeBase64Sdp(msg.sdp) });
             log("收到 answer，远端描述已设置");
             await flushRemoteCandidates();
           } catch (error) {
@@ -777,7 +800,7 @@
 
       ws.send(JSON.stringify({
         type: "offer",
-        sdp: offer.sdp
+        sdp: toBase64(offer.sdp)
       }));
 
       log("offer 已发送");

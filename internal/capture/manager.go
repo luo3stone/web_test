@@ -44,6 +44,7 @@ func NewManager(cfg Config) *Manager {
 }
 
 func (m *Manager) Start(req StartRequest) error {
+	originalReq := req
 	req, err := m.resolveStartRequest(req)
 	if err != nil {
 		return err
@@ -66,6 +67,13 @@ func (m *Manager) Start(req StartRequest) error {
 	args, err := m.buildGStreamerArgs(req)
 	if err != nil {
 		return err
+	}
+	if m.cfg.Logger != nil {
+		m.cfg.Logger.Printf(
+			"capture request resolved: requested_mode=%s resolved_mode=%s device=%s size=%dx%d fps=%d bitrateKbps=%d encoder=%s",
+			originalReq.Mode, req.Mode, req.Device, req.Width, req.Height, req.FPS, req.BitrateKbps, m.encoder,
+		)
+		m.cfg.Logger.Printf("gstreamer pipeline: gst-launch-1.0 %s", strings.Join(args, " "))
 	}
 	cmd := exec.Command("gst-launch-1.0", args...)
 	cmd.Stdout = os.Stdout
@@ -172,6 +180,9 @@ func (m *Manager) resolveStartRequest(req StartRequest) (StartRequest, error) {
 		if req.FPS == 0 {
 			req.FPS = 30
 		}
+		if m.cfg.Logger != nil {
+			m.cfg.Logger.Printf("probe failed, fallback config: device=%s mode=%s width=%d height=%d fps=%d err=%v", req.Device, req.Mode, req.Width, req.Height, req.FPS, err)
+		}
 		return req, nil
 	}
 
@@ -198,6 +209,9 @@ func (m *Manager) resolveStartRequest(req StartRequest) (StartRequest, error) {
 	}
 	if req.FPS == 0 {
 		req.FPS = 30
+	}
+	if m.cfg.Logger != nil {
+		m.cfg.Logger.Printf("probe resolved config: device=%s preferredMode=%s recommendedMode=%s width=%d height=%d fps=%d formats=%d", req.Device, caps.PreferredMode, req.Mode, req.Width, req.Height, req.FPS, len(caps.Formats))
 	}
 	return req, nil
 }
@@ -237,6 +251,7 @@ func (m *Manager) buildGStreamerArgs(req StartRequest) ([]string, error) {
 		}
 		args = append(args, encoderArgs(encoder, req)...)
 		args = append(args,
+			"!", "video/x-h264,profile=constrained-baseline,stream-format=byte-stream,alignment=au",
 			"!", "h264parse",
 			"!", "rtph264pay", "pt=96", "config-interval=1",
 			"!", "udpsink", "host="+m.cfg.UDPHost, fmt.Sprintf("port=%d", m.cfg.UDPPort), "sync=false", "async=false",
@@ -256,6 +271,7 @@ func (m *Manager) buildGStreamerArgs(req StartRequest) ([]string, error) {
 		}
 		args = append(args, encoderArgs(encoder, req)...)
 		args = append(args,
+			"!", "video/x-h264,profile=constrained-baseline,stream-format=byte-stream,alignment=au",
 			"!", "h264parse",
 			"!", "rtph264pay", "pt=96", "config-interval=1",
 			"!", "udpsink", "host="+m.cfg.UDPHost, fmt.Sprintf("port=%d", m.cfg.UDPPort), "sync=false", "async=false",
@@ -287,7 +303,7 @@ func hasGStreamerElement(name string) bool {
 func encoderArgs(name string, req StartRequest) []string {
 	switch name {
 	case "x264enc":
-		return []string{"tune=zerolatency", "speed-preset=veryfast", fmt.Sprintf("bitrate=%d", req.BitrateKbps), fmt.Sprintf("key-int-max=%d", req.FPS)}
+		return []string{"tune=zerolatency", "speed-preset=veryfast", "byte-stream=true", fmt.Sprintf("bitrate=%d", req.BitrateKbps), fmt.Sprintf("key-int-max=%d", req.FPS)}
 	case "openh264enc":
 		return []string{"multi-thread=4", fmt.Sprintf("bitrate=%d", req.BitrateKbps*1000), "rate-control=bitrate"}
 	case "avenc_h264":

@@ -13,6 +13,8 @@ import (
 
 func main() {
 	logger := log.New(os.Stdout, "[usb-webrtc] ", log.LstdFlags|log.Lmicroseconds)
+	wsOriginPatterns := wsOriginPatternsFromEnv()
+	wsAllowAllOrigins := parseBoolEnvDefault("WS_ALLOW_ALL_ORIGINS", len(wsOriginPatterns) == 0)
 
 	captureManager := capture.NewManager(capture.Config{
 		UDPHost: "127.0.0.1",
@@ -23,6 +25,8 @@ func main() {
 	hub, err := webrtcsvc.NewHub(webrtcsvc.Config{
 		RTPListenAddress: "127.0.0.1:5004",
 		ICEServers:       iceServersFromEnv(),
+		WSOriginPatterns: wsOriginPatterns,
+		WSAllowAllOrigins: wsAllowAllOrigins,
 		Logger:           logger,
 		OnPlay:           captureManager.Start,
 		OnStop:           captureManager.Stop,
@@ -38,6 +42,7 @@ func main() {
 		Capture: captureManager,
 	})
 
+	logger.Printf("websocket origin policy: allow_all=%t patterns=%v", wsAllowAllOrigins, wsOriginPatterns)
 	logger.Printf("listening on %s", addr)
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
 		logger.Fatalf("listen and serve: %v", err)
@@ -65,4 +70,35 @@ func iceServersFromEnv() []string {
 		}
 	}
 	return servers
+}
+
+func wsOriginPatternsFromEnv() []string {
+	raw := strings.TrimSpace(os.Getenv("WS_ORIGIN_PATTERNS"))
+	if raw == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	patterns := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if value := strings.TrimSpace(part); value != "" {
+			patterns = append(patterns, value)
+		}
+	}
+	return patterns
+}
+
+func parseBoolEnvDefault(key string, fallback bool) bool {
+	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if value == "" {
+		return fallback
+	}
+	switch value {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
